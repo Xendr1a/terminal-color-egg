@@ -1,5 +1,7 @@
 # terminal-color-egg
 
+> 中文说明：[README.zh-CN.md](README.zh-CN.md)
+
 Every so often, `ls` paints your filenames like a rainbow.
 
 ## Install
