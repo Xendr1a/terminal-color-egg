@@ -10,8 +10,10 @@
 #     file to the next ROYGBIV color in `ls` order, then run one
 #     `command ls --color=always`. Dotfiles get no rule and stay plain.
 #   * Never triggers when stdout is not a tty, when the user already set
-#     LS_COLORS, when NO_COLOR is set, when COLOR_EGG=off, or on an explicit
-#     --color=never.
+#     LS_COLORS (unless they passed an explicit --always / --rate), when
+#     NO_COLOR is set, when COLOR_EGG=off, or on an explicit --color=never.
+#   * Explicit one-shot flags (--always, --rate=N) outrank the user's global
+#     LS_COLORS, because the user asked for this invocation specifically.
 #
 # Knobs:
 #   COLOR_EGG_RATE=0..100   chance per invocation (default 5)
@@ -149,7 +151,7 @@ _color_egg_ls() {
     rate=$COLOR_EGG_RATE
   fi
 
-  local -i always=0 endopts=0
+  local -i always=0 explicit=0 endopts=0
   local -a args
   local arg
   while (( $# > 0 )); do
@@ -166,12 +168,14 @@ _color_egg_ls() {
         ;;
       (--always)
         always=1
+        explicit=1
         shift
         ;;
       (--rate=*)
         arg=${1#--rate=}
         if [[ $arg == <-> ]]; then
           rate=$arg
+          explicit=1
           shift
         else
           print -ru2 -- "ls: invalid --rate value: $arg (expected 0-100)"
@@ -181,6 +185,7 @@ _color_egg_ls() {
       (--rate)
         if [[ ${2-} == <-> ]]; then
           rate=$2
+          explicit=1
           shift 2
         else
           print -ru2 -- "ls: --rate needs a value from 0 to 100"
@@ -205,7 +210,11 @@ _color_egg_ls() {
     plain=1
   fi
   [[ -n ${NO_COLOR-} ]] && plain=1
-  [[ -n ${LS_COLORS-} ]] && plain=1
+  # Explicit one-shot flags outrank the user's global LS_COLORS. The automatic
+  # path still refuses to overwrite the user's theme.
+  if [[ -n ${LS_COLORS-} ]] && (( ! explicit )); then
+    plain=1
+  fi
   [[ -t 1 ]] || plain=1
   (( rate <= 0 )) && plain=1
   (( ${#COLOR_EGG_COLORS} < 1 )) && plain=1

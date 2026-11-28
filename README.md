@@ -23,7 +23,7 @@ curl -fsSL https://raw.githubusercontent.com/Xendr1a/terminal-color-egg/main/ins
 每次在交互式 zsh 里敲 `ls`，95% 的时间它什么都不做——只有下面全部满足才会彩虹：
 
 - stdout 是 tty
-- 且你没有自己设置 `LS_COLORS`
+- 且你没有自己设置 `LS_COLORS`（自动路径；显式 `--always` / `--rate` 不受此限）
 - 且没有 `NO_COLOR` / `COLOR_EGG=off`
 - 且没写 `--color=never`
 - 且这次随机命中（默认 5%）
@@ -34,7 +34,8 @@ curl -fsSL https://raw.githubusercontent.com/Xendr1a/terminal-color-egg/main/ins
 实现上只为这次调用生成一份 `LS_COLORS`，跑一次 `command ls --color=always "$@"`，再把刻意留空的条目还原成纯文本。
 
 其他任何情况，它都只是 `command ls "$@"` —— **输出与原版逐字节一致**。
-如果你已经自定义了 `LS_COLORS`（很多终端主题会设置），彩蛋默认闭嘴，不抢你的配色。
+如果你已经自定义了 `LS_COLORS`（很多终端主题会设置），自动触发的彩蛋会闭嘴，不抢你的配色；
+但显式 `--always` / `--rate=100` 会强制 ROYGBIV，因为那是你这一次明确要的。
 
 安装的是一层 alias（`ls` → `_color_egg_ls` 函数），所以：
 
@@ -52,7 +53,13 @@ ls --rate 100               # 同上
 COLOR_EGG_RATE=0 ls         # 只这一次不彩虹
 ```
 
-`--rate` 取值 0–100，默认 5。`--always` 等价于一次性的 rate=100，其余开关（tty、`NO_COLOR`、`LS_COLORS`、`--color=never`）优先级不变。
+`--rate` 取值 0–100，默认 5。`--always` 等价于一次性的 rate=100。
+
+**优先级：显式 flag（`--always`、`--rate=100`） > 用户自设 `LS_COLORS` > 默认 5% 随机。**
+
+- 显式 `--always` / `--rate=100`：强制 ROYGBIV，即使 `LS_COLORS` 已被 `.zshrc`/p10k 设成别的颜色。
+- 没有显式 flag 时：检测到 `LS_COLORS` 就完全不碰用户主题，自动 5% 不会触发。
+- `tty`、`NO_COLOR`、`--color=never` 仍是硬门，任何 flag 都不能把颜色写进管道或覆盖 no-color 请求。
 
 ## 关掉 / 卸载
 
@@ -85,7 +92,7 @@ NO_COLOR=1 ls               # 标准的 no-color 开关，同样生效
 ./tests/run.sh
 ```
 
-临时 `HOME` + `zsh -i` + 伪终端，验证未触发路径逐字节一致、ROYGBIV 第 1/2/8 个颜色、dotfiles 无 ANSI、`--always`、管道无颜色、默认 5% 的 200 次抽样、参数透传、卸载后 `.zshrc` 逐字节复原。
+临时 `HOME` + `zsh -i` + 伪终端，验证未触发路径逐字节一致、ROYGBIV 第 1/2/8 个颜色、dotfiles 无 ANSI、`--always`、显式 flag 覆盖用户 `LS_COLORS`、自动路径尊重用户 `LS_COLORS`、管道无颜色、默认 5% 的 200 次抽样、参数透传、卸载后 `.zshrc` 逐字节复原。
 
 ## License
 
