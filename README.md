@@ -39,6 +39,6 @@ Removes the managed `.zshrc` block and the installed files, restoring the origin
 ## Known limits
 
 - Needs GNU coreutils `ls` (Linux). The BSD `ls` shipped with macOS does not support `--color=always`.
-- If you already set `LS_COLORS`, the automatic egg stays quiet so it never fights your theme; use `--rate 100` to force it.
+- If you already set `LS_COLORS`, the automatic egg stays quiet so it never fights your theme; use `ls --rate=100` to force it.
 - Hidden files, including `.` and `..`, keep their colour and do not consume a slot in the cycle.
 - `\ls`, `command ls`, `ls` inside scripts, pipelines and redirections are never affected.
