@@ -1,7 +1,86 @@
-# terminal-color-egg
+# terminal-color-egg 🌈
 
 `ls` 偶尔把文件名涂成彩虹色，心情 +10%。
 
 > 给 seriousness 一点不 seriousness。
 
-安装与用法见下文（本 README 由实现补全）。
+## 安装
+
+```sh
+git clone --depth 1 https://github.com/Xendr1a/terminal-color-egg.git && cd terminal-color-egg && ./install.sh
+```
+
+不想 clone：
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Xendr1a/terminal-color-egg/main/install.sh | bash
+```
+
+需要 `zsh` + GNU coreutils 的 `ls`（Linux；macOS 自带的 BSD `ls` 不支持 `--color=always`）。
+
+## 它是怎么工作的
+
+每次在交互式 zsh 里敲 `ls`，95% 的时间它什么都不做——只有下面全部满足才会彩虹：
+
+- stdout 是 tty
+- 且你没有自己设置 `LS_COLORS`
+- 且没有 `COLOR_EGG=off`
+- 且没写 `--color=never`
+- 且这次随机命中（默认 5%）
+
+以上全满足时，它用随机一套彩虹 `LS_COLORS` 跑一次 `command ls --color=always "$@"`。
+其他任何情况，它都只是 `command ls "$@"` —— **输出与原版逐字节一致**。
+如果你已经自定义了 `LS_COLORS`（很多终端主题会设置），彩蛋默认闭嘴，不抢你的配色。
+
+安装的是一层 alias（`ls` → `_color_egg_ls` 函数），所以：
+
+- `\ls`、`command ls` 直接绕过，完全不受影响
+- 脚本里（非交互 shell）的 `ls` 也不会加载它
+- 管道 / 重定向永远不加颜色
+
+## 调概率
+
+```sh
+./install.sh --rate 20      # 重装并改成 20%
+ls --rate=100               # 只这一次必定彩虹
+ls --rate 100               # 同上
+COLOR_EGG_RATE=0 ls         # 只这一次不彩虹
+```
+
+`--rate` 取值 0–100，默认 5。
+
+## 关掉 / 卸载
+
+```sh
+export COLOR_EGG=off        # 当前 shell 临时关闭
+./install.sh --uninstall    # 彻底移除，.zshrc 逐字节还原
+```
+
+关掉之后，`ls` 的 stdout 与没装时逐字节一致。
+
+## 动了哪些文件
+
+| 路径 | 作用 |
+|---|---|
+| `~/.zshrc` | 追加一个受管区块（`# >>> terminal-color-egg >>>` … `# <<< terminal-color-egg <<<`），重复安装只会替换它 |
+| `~/.zshrc.color-egg.bak` | 首次安装前的原始 `.zshrc` 备份，卸载时删除 |
+| `~/.zshrc.color-egg.was-absent` | 仅当安装前没有 `.zshrc` 时存在的标记，卸载时连文件一起移除 |
+| `${XDG_DATA_HOME:-~/.local/share}/terminal-color-egg/` | `color-egg.zsh` + `palette.zsh` |
+
+不改系统文件，不碰你的其他 dotfiles。
+
+## 配色
+
+`palette.zsh` 里有 6 套随机彩虹盘：warm（日落）、cool（海）、neon（赛博）、orchid（粉紫）、candy（泡泡糖）、forest（苔藓）。每次触发随机挑一套，按文件类型和扩展名铺开颜色。
+
+## 测试
+
+```sh
+./tests/run.sh
+```
+
+临时 `HOME` + `zsh -i` + 伪终端，验证未触发路径逐字节一致、触发路径有 ANSI、管道无颜色、参数透传、卸载后 `.zshrc` 逐字节复原。
+
+## License
+
+MIT — 见 [LICENSE](LICENSE)。
