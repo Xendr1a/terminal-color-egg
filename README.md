@@ -24,11 +24,15 @@ curl -fsSL https://raw.githubusercontent.com/Xendr1a/terminal-color-egg/main/ins
 
 - stdout 是 tty
 - 且你没有自己设置 `LS_COLORS`
-- 且没有 `COLOR_EGG=off`
+- 且没有 `NO_COLOR` / `COLOR_EGG=off`
 - 且没写 `--color=never`
 - 且这次随机命中（默认 5%）
 
-以上全满足时，它用随机一套彩虹 `LS_COLORS` 跑一次 `command ls --color=always "$@"`。
+以上全满足时，它按 `ls` 的显示顺序给可见文件/目录循环上色：
+红 → 橙 → 黄 → 绿 → 蓝 → 靛 → 紫，第 8 个回到红。
+隐藏文件（dotfiles，包括 `.`/`..`）一律保持原色，也不占用循环位置。
+实现上只为这次调用生成一份 `LS_COLORS`，跑一次 `command ls --color=always "$@"`，再把刻意留空的条目还原成纯文本。
+
 其他任何情况，它都只是 `command ls "$@"` —— **输出与原版逐字节一致**。
 如果你已经自定义了 `LS_COLORS`（很多终端主题会设置），彩蛋默认闭嘴，不抢你的配色。
 
@@ -42,17 +46,19 @@ curl -fsSL https://raw.githubusercontent.com/Xendr1a/terminal-color-egg/main/ins
 
 ```sh
 ./install.sh --rate 20      # 重装并改成 20%
+ls --always                 # 只这一次必定彩虹（比 --rate 100 好读）
 ls --rate=100               # 只这一次必定彩虹
 ls --rate 100               # 同上
 COLOR_EGG_RATE=0 ls         # 只这一次不彩虹
 ```
 
-`--rate` 取值 0–100，默认 5。
+`--rate` 取值 0–100，默认 5。`--always` 等价于一次性的 rate=100，其余开关（tty、`NO_COLOR`、`LS_COLORS`、`--color=never`）优先级不变。
 
 ## 关掉 / 卸载
 
 ```sh
 export COLOR_EGG=off        # 当前 shell 临时关闭
+NO_COLOR=1 ls               # 标准的 no-color 开关，同样生效
 ./install.sh --uninstall    # 彻底移除，.zshrc 逐字节还原
 ```
 
@@ -71,7 +77,7 @@ export COLOR_EGG=off        # 当前 shell 临时关闭
 
 ## 配色
 
-`palette.zsh` 里有 6 套随机彩虹盘：warm（日落）、cool（海）、neon（赛博）、orchid（粉紫）、candy（泡泡糖）、forest（苔藓）。每次触发随机挑一套，按文件类型和扩展名铺开颜色。
+`palette.zsh` 里只有一条 ROYGBIV 序列：红 `31` → 橙 `38;5;208` → 黄 `33` → 绿 `32` → 蓝 `34` → 靛 `38;5;63` → 紫 `35`，循环使用。橙和靛用 256 色，普通终端也能看出区别。
 
 ## 测试
 
@@ -79,7 +85,7 @@ export COLOR_EGG=off        # 当前 shell 临时关闭
 ./tests/run.sh
 ```
 
-临时 `HOME` + `zsh -i` + 伪终端，验证未触发路径逐字节一致、触发路径有 ANSI、管道无颜色、参数透传、卸载后 `.zshrc` 逐字节复原。
+临时 `HOME` + `zsh -i` + 伪终端，验证未触发路径逐字节一致、ROYGBIV 第 1/2/8 个颜色、dotfiles 无 ANSI、`--always`、管道无颜色、默认 5% 的 200 次抽样、参数透传、卸载后 `.zshrc` 逐字节复原。
 
 ## License
 

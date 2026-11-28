@@ -33,15 +33,22 @@ need perl
 export HOME="$WORK/home"
 export ZDOTDIR="$HOME"
 mkdir -p "$HOME"
-unset LS_COLORS COLOR_EGG_RATE COLOR_EGG
+unset LS_COLORS NO_COLOR COLOR_EGG_RATE COLOR_EGG
 
 FIX="$WORK/files"
-mkdir -p "$FIX/subdir"
-mkdir -p "$WORK/out"   # outputs here keep FIX's parent entry count stable for ls -la
+mkdir -p "$FIX/subdir" "$WORK/out"   # out/ keeps FIX's parent entry count stable
 printf 'hello\n' > "$FIX/README.md"
 printf '#!/bin/sh\necho hi\n' > "$FIX/script.sh"
 printf 'plain\n' > "$FIX/plain"
 printf '{}\n' > "$FIX/data.json"
+
+# Eight visible files + dotfiles + a hidden dir for the ROYGBIV cycle.
+RAIN="$WORK/rain"
+mkdir -p "$RAIN/.hiddendir"
+for i in 1 2 3 4 5 6 7 8; do : > "$RAIN/f$i"; done
+mkdir -p "$RAIN/subdir"
+: > "$RAIN/.hidden1"
+: > "$RAIN/.hidden2"
 
 ORIG="$WORK/original.zshrc"
 printf '# my zshrc\nexport EDITOR=nano\nsetopt no_beep' > "$ORIG"   # deliberately no trailing newline
@@ -57,6 +64,17 @@ plain_run() {
 }
 has_esc() { grep -q $'\x1b' "$1"; }
 show() { sed -n '1,10l' "$1"; }
+
+# Extract the ANSI code immediately wrapped around a given filename token.
+ansi_for() {
+  local out=$1 name=$2
+  perl -ne 'while (/\e\[([0-9;]+)m'$name'\e\[0m/g) { print "$1\n"; exit }' "$out"
+}
+
+# True when every token beginning with a dot is plain (no escape wrapper).
+dot_plain() {
+  perl -ne 'exit 1 if /\e\[[0-9;]*m\./' "$1"
+}
 
 # ---------------------------------------------------------------- install ----
 if "$ROOT/install.sh" --rate 5 > "$WORK/install.log" 2>&1; then
@@ -78,17 +96,15 @@ else
   fail "backup .zshrc.color-egg.bak matches pre-install bytes"
 fi
 
-palette_count=$(zsh -f -c 'source "$1"; print -r -- ${#COLOR_EGG_PALETTES}' _ "$ROOT/palette.zsh")
-palette_unique=$(zsh -f -c 'source "$1"; print -l -- "${COLOR_EGG_PALETTES[@]}"' _ "$ROOT/palette.zsh" | sort -u | wc -l)
-if (( palette_count >= 4 && palette_unique == palette_count )); then
-  pass "palette.zsh defines $palette_count distinct palettes (>= 4)"
+# ---------------------------------------------------------------- palette ----
+colors=$(zsh -f -c 'source "$1"; print -l -- "${COLOR_EGG_COLORS[@]}"' _ "$ROOT/palette.zsh")
+names=$(zsh -f -c 'source "$1"; print -l -- "${COLOR_EGG_COLOR_NAMES[@]}"' _ "$ROOT/palette.zsh")
+expected_colors=$'31\n38;5;208\n33\n32\n34\n38;5;63\n35'
+expected_names=$'red\norange\nyellow\ngreen\nblue\nindigo\nviolet'
+if [[ $colors == "$expected_colors" && $names == "$expected_names" ]]; then
+  pass "palette.zsh is one ROYGBIV sequence (7 colors)"
 else
-  fail "palette.zsh defines >= 4 distinct palettes" "count=$palette_count unique=$palette_unique"
-fi
-if zsh -f -c 'source "$1"; for p in "${COLOR_EGG_PALETTES[@]}"; do [[ $p == *di=* && $p == *"fi=0"* ]] || exit 1; done' _ "$ROOT/palette.zsh"; then
-  pass "every palette sets di= and fi=0"
-else
-  fail "every palette sets di= and fi=0"
+  fail "palette.zsh is one ROYGBIV sequence (7 colors)" "colors=[$colors] names=[$names]"
 fi
 
 # ------------------------------------------------- untriggered passthrough ----
@@ -105,48 +121,79 @@ else
   fail "untriggered tty: no ANSI escapes"
 fi
 
-tty_run "$WORK/off" "export COLOR_EGG=off COLOR_EGG_RATE=100; ls $FIX"
-tty_run "$WORK/off-ref" "export COLOR_EGG_RATE=100; command ls $FIX"
+tty_run "$WORK/off" "export COLOR_EGG=off; ls --always $FIX"
+tty_run "$WORK/off-ref" "command ls $FIX"
 if ! has_esc "$WORK/off" && cmp -s "$WORK/off" "$WORK/off-ref"; then
-  pass "COLOR_EGG=off: plain ls even at rate 100"
+  pass "COLOR_EGG=off: plain ls even with --always"
 else
-  fail "COLOR_EGG=off: plain ls even at rate 100"
+  fail "COLOR_EGG=off: plain ls even with --always"
 fi
 
-# -------------------------------------------------------- triggered paths ----
-tty_run "$WORK/on-env" "export COLOR_EGG_RATE=100; ls $FIX"
-if has_esc "$WORK/on-env"; then
-  pass "triggered (COLOR_EGG_RATE=100, tty): output has ANSI escapes"
+tty_run "$WORK/nocolor" "export NO_COLOR=1; ls --always $RAIN"
+if ! has_esc "$WORK/nocolor"; then
+  pass "NO_COLOR: plain ls even with --always"
 else
-  fail "triggered (COLOR_EGG_RATE=100, tty): output has ANSI escapes" "$(show "$WORK/on-env")"
+  fail "NO_COLOR: plain ls even with --always" "$(show "$WORK/nocolor")"
 fi
 
-tty_run "$WORK/on-flag-eq" "ls --rate=100 $FIX"
-if has_esc "$WORK/on-flag-eq"; then
+# -------------------------------------------------------- ROYGBIV trigger ----
+tty_run "$WORK/always" "ls --always $RAIN"
+if has_esc "$WORK/always"; then
+  pass "--always: triggers and emits ANSI escapes"
+else
+  fail "--always: triggers and emits ANSI escapes" "$(show "$WORK/always")"
+fi
+
+c1=$(ansi_for "$WORK/always" f1)
+c2=$(ansi_for "$WORK/always" f2)
+c8=$(ansi_for "$WORK/always" f8)
+if [[ $c1 == 31 && $c2 == '38;5;208' && $c8 == 31 ]]; then
+  pass "cycle: file 1 red, file 2 orange, file 8 back to red (got $c1/$c2/$c8)"
+else
+  fail "cycle: file 1 red, file 2 orange, file 8 back to red" "got $c1/$c2/$c8"
+fi
+
+tty_run "$WORK/all" "ls --always -a $RAIN"
+ca1=$(ansi_for "$WORK/all" f1)
+if dot_plain "$WORK/all"; then
+  pass "-a: dotfiles stay uncolored"
+else
+  fail "-a: dotfiles stay uncolored" "$(show "$WORK/all")"
+fi
+if [[ $ca1 == 31 ]]; then
+  pass "-a: dotfiles do not consume cycle slots (f1 still red)"
+else
+  fail "-a: dotfiles do not consume cycle slots (f1 still red)" "f1=$ca1"
+fi
+
+csub=$(ansi_for "$WORK/always" subdir)
+if [[ $csub == '38;5;208' ]]; then
+  pass "cycle includes directories (subdir is entry 9, orange)"
+else
+  fail "cycle includes directories (subdir is entry 9, orange)" "subdir=$csub"
+fi
+
+tty_run "$WORK/rate-eq" "ls --rate=100 $RAIN"
+if has_esc "$WORK/rate-eq"; then
   pass "triggered (ls --rate=100): output has ANSI escapes"
 else
-  fail "triggered (ls --rate=100): output has ANSI escapes" "$(show "$WORK/on-flag-eq")"
+  fail "triggered (ls --rate=100): output has ANSI escapes" "$(show "$WORK/rate-eq")"
 fi
 
-tty_run "$WORK/on-flag-space" "ls --rate 100 $FIX"
-if has_esc "$WORK/on-flag-space"; then
-  pass "triggered (ls --rate 100): output has ANSI escapes"
+tty_run "$WORK/rate-space" "ls --rate 100 $RAIN"
+if has_esc "$WORK/rate-space" && ! grep -qi 'invalid --rate' "$WORK/rate-space"; then
+  pass "triggered (ls --rate 100): flag consumed, ANSI escapes present"
 else
-  fail "triggered (ls --rate 100): output has ANSI escapes" "$(show "$WORK/on-flag-space")"
-fi
-if grep -qi 'invalid --rate' "$WORK/on-flag-space"; then
-  fail "ls --rate 100 consumes the flag (no invalid-option noise)"
-else
-  pass "ls --rate 100 consumes the flag (no invalid-option noise)"
+  fail "triggered (ls --rate 100): flag consumed, ANSI escapes present" "$(show "$WORK/rate-space")"
 fi
 
 # ---------------------------------------------------------------- pipes -------
-tty_run "$WORK/pipe-tty" "export COLOR_EGG_RATE=100; ls $FIX | cat"
-plain_run "$WORK/pipe-plain" "export COLOR_EGG_RATE=100; ls $FIX | cat"
+tty_run "$WORK/pipe-tty" "ls --always $RAIN | cat"
+plain_run "$WORK/pipe-plain" "ls --always $RAIN | cat"
 if ! has_esc "$WORK/pipe-tty" && ! has_esc "$WORK/pipe-plain"; then
-  pass "piped (tty and non-tty): no ANSI escapes at rate 100"
+  pass "piped (tty and non-tty): no ANSI escapes with --always"
 else
-  fail "piped (tty and non-tty): no ANSI escapes at rate 100"
+  fail "piped (tty and non-tty): no ANSI escapes with --always"
 fi
 
 # ------------------------------------------------------- args passthrough ----
@@ -158,8 +205,8 @@ else
   fail "ls -la <dir>: byte-identical to command ls -la" "$(diff -u <(show "$WORK/out/la-a") <(show "$WORK/out/la-b") | head -20)"
 fi
 
-tty_run "$WORK/never-a" "export COLOR_EGG_RATE=100; ls --color=never $FIX"
-tty_run "$WORK/never-b" "export COLOR_EGG_RATE=100; command ls --color=never $FIX"
+tty_run "$WORK/never-a" "ls --always --color=never $FIX"
+tty_run "$WORK/never-b" "command ls --color=never $FIX"
 if ! has_esc "$WORK/never-a" && cmp -s "$WORK/never-a" "$WORK/never-b"; then
   pass "ls --color=never: never rainbow, byte-identical to command ls"
 else
@@ -167,43 +214,43 @@ else
 fi
 
 # --------------------------------------------------------- bypass routes ------
-tty_run "$WORK/cmd" "export COLOR_EGG_RATE=100; command ls $FIX"
-tty_run "$WORK/backslash" "export COLOR_EGG_RATE=100; \\ls $FIX"
-if ! has_esc "$WORK/cmd"; then
-  pass "command ls at rate 100: untouched"
+tty_run "$WORK/cmd2" "command ls $RAIN"
+tty_run "$WORK/backslash" "\\ls $RAIN"
+if ! has_esc "$WORK/cmd2"; then
+  pass "command ls untouched"
 else
-  fail "command ls at rate 100: untouched"
+  fail "command ls untouched"
 fi
 if ! has_esc "$WORK/backslash"; then
-  pass "\\\\ls at rate 100: untouched"
+  pass "\\\\ls untouched"
 else
-  fail "\\\\ls at rate 100: untouched"
+  fail "\\\\ls untouched"
 fi
 
 # ------------------------------------------------------- LS_COLORS respect ----
-tty_run "$WORK/lsc" "export COLOR_EGG_RATE=100; export LS_COLORS=\"di=01;37\"; ls --color=auto $FIX"
+tty_run "$WORK/lsc" "export LS_COLORS=\"di=01;37\"; ls --always --color=auto $FIX"
 if grep -q '01;37' "$WORK/lsc"; then
   pass "user-set LS_COLORS is respected (no egg override)"
 else
   fail "user-set LS_COLORS is respected (no egg override)" "$(show "$WORK/lsc")"
 fi
 
-tty_run "$WORK/leak" "export COLOR_EGG_RATE=100; ls $FIX; print -r -- \"LS_COLORS=\${LS_COLORS-unset}\""
+tty_run "$WORK/leak" "ls --always $RAIN; print -r -- \"LS_COLORS=\${LS_COLORS-unset}\""
 if grep -q '^LS_COLORS=unset' "$WORK/leak"; then
   pass "triggered run does not leak LS_COLORS into the shell"
 else
   fail "triggered run does not leak LS_COLORS into the shell" "$(grep '^LS_COLORS=' "$WORK/leak")"
 fi
 
-# ---------------------------------------------------------- palette variety ----
-for i in 1 2 3 4 5 6 7 8; do
-  tty_run "$WORK/rand-$i" "export COLOR_EGG_RATE=100; ls $FIX"
-done
-distinct=$(sha256sum "$WORK"/rand-* | awk '{print $1}' | sort -u | wc -l)
-if (( distinct >= 2 )); then
-  pass "triggered runs use more than one palette ($distinct/8 distinct)"
+# ------------------------------------------------- default rate (200 draws) ---
+# One interactive shell, 200 invocations. RANDOM is seeded so the test is
+# deterministic; the observed rate is still counted from real trigger output.
+script -qec "zsh -i -c 'RANDOM=4242; for i in {1..200}; do print -n \"RUN\$i \"; ls $RAIN; done'" /dev/null > "$WORK/rate-sample" 2>&1
+triggers=$(grep -c $'^RUN[0-9]* .*\x1b' "$WORK/rate-sample")
+if (( triggers >= 4 && triggers <= 16 )); then
+  pass "default rate: $triggers/200 triggered (5% ± 3, expected 4..16)"
 else
-  fail "triggered runs use more than one palette" "all 8 runs identical"
+  fail "default rate: $triggers/200 triggered (expected 4..16)" "rate=$(( triggers * 100 / 200 ))%"
 fi
 
 # ----------------------------------------------------------- idempotency ------
