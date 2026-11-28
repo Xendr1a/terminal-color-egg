@@ -187,6 +187,24 @@ else
   fail "triggered (ls --rate 100): flag consumed, ANSI escapes present" "$(show "$WORK/rate-space")"
 fi
 
+# ------------------------------------ explicit flags vs user LS_COLORS ----
+USER_LSC='di=38;2;197;201;197:*.md=38;2;197;201;197'
+tty_run "$WORK/always-lsc" "export LS_COLORS=\"$USER_LSC\"; ls --always $RAIN"
+clsc1=$(ansi_for "$WORK/always-lsc" f1)
+if [[ $clsc1 == 31 ]] && ! grep -q '38;2;197;201;197' "$WORK/always-lsc"; then
+  pass "--always overrides user LS_COLORS (f1 red, theme color not used)"
+else
+  fail "--always overrides user LS_COLORS (f1 red, theme color not used)" "f1=$clsc1"
+fi
+
+tty_run "$WORK/rate-lsc" "export LS_COLORS=\"$USER_LSC\"; ls --rate=100 $RAIN"
+clsc2=$(ansi_for "$WORK/rate-lsc" f1)
+if [[ $clsc2 == 31 ]] && ! grep -q '38;2;197;201;197' "$WORK/rate-lsc"; then
+  pass "--rate=100 overrides user LS_COLORS (f1 red, theme color not used)"
+else
+  fail "--rate=100 overrides user LS_COLORS (f1 red, theme color not used)" "f1=$clsc2"
+fi
+
 # ---------------------------------------------------------------- pipes -------
 tty_run "$WORK/pipe-tty" "ls --always $RAIN | cat"
 plain_run "$WORK/pipe-plain" "ls --always $RAIN | cat"
@@ -227,12 +245,21 @@ else
   fail "\\\\ls untouched"
 fi
 
-# ------------------------------------------------------- LS_COLORS respect ----
-tty_run "$WORK/lsc" "export LS_COLORS=\"di=01;37\"; ls --always --color=auto $FIX"
-if grep -q '01;37' "$WORK/lsc"; then
-  pass "user-set LS_COLORS is respected (no egg override)"
+# ------------------------------- automatic path respects user LS_COLORS ----
+tty_run "$WORK/lsc" "export LS_COLORS=\"di=01;37\"; export COLOR_EGG_RATE=100; ls --color=auto $FIX"
+if grep -q '01;37' "$WORK/lsc" && ! grep -q '38;5;' "$WORK/lsc" && ! grep -q $'\e\[31m' "$WORK/lsc"; then
+  pass "automatic path (COLOR_EGG_RATE=100) still respects user LS_COLORS"
 else
-  fail "user-set LS_COLORS is respected (no egg override)" "$(show "$WORK/lsc")"
+  fail "automatic path (COLOR_EGG_RATE=100) still respects user LS_COLORS" "$(show "$WORK/lsc")"
+fi
+
+# Default 5% path with LS_COLORS set: 200 invocations must never replace the
+# user's theme, no matter what the random draw says.
+script -qec "zsh -i -c 'export LS_COLORS=\"di=01;37\"; for i in {1..200}; do print -n \"LSC\$i \"; ls --color=auto $RAIN; done'" /dev/null > "$WORK/lsc-sample" 2>&1
+if ! grep -q '38;5;' "$WORK/lsc-sample" && ! grep -q $'\e\[31m' "$WORK/lsc-sample" && grep -q '01;37' "$WORK/lsc-sample"; then
+  pass "default 5% path: user LS_COLORS kept across 200 invocations"
+else
+  fail "default 5% path: user LS_COLORS kept across 200 invocations" "$(show "$WORK/lsc-sample" | head -4)"
 fi
 
 tty_run "$WORK/leak" "ls --always $RAIN; print -r -- \"LS_COLORS=\${LS_COLORS-unset}\""
